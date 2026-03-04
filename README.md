@@ -1,6 +1,6 @@
 # arψiv
 
-The goal of arψiv ( pronounced /ˈɑɹpˌsaɪv/ ) is to keep you ( or anyone else for that matter ) up to date on the latest research in a given field with a user experience comparable to [arxiv-sanity](https://github.com/karpathy/arxiv-sanity-lite) or [Scholar Inbox](https://scholar-inbox.com). In the future it will have neat features like complex semantic filters and RSS feeds with the most pertinent research. Right now it just sends an API request to arXiv and puts paper metadata in a Postgres instance, and that's pretty cool too.
+The goal of arψiv ( pronounced /ˈɑɹpˌsaɪv/ ) is to keep you ( or anyone else for that matter ) up to date on the latest research in a given field with a user experience comparable to [arxiv-sanity](https://github.com/karpathy/arxiv-sanity-lite) or [Scholar Inbox](https://scholar-inbox.com). In the future it will have neat features like complex semantic filters and RSS feeds with the most pertinent research. Right now it just queries a mostly empty vector database, and that's pretty cool too.
 
 ## Install
 
@@ -40,10 +40,10 @@ then "populate" the database with the latest arXiv papers ( although right now i
 bun run fetch
 ```
 
-and then run the server:
+and then run the servers:
 
 ```bash
-bun run index.ts
+bun run dev
 ```
 
 I'm probably missing something but this should be enough information so you can fill in the blanks yourself.
@@ -54,12 +54,13 @@ This is less of a roadmap and more of a list of the most minimal elements of cod
 - [ ] Continuous testing
 - [ ] _Any_ testing
 - [ ] Well thought out type validation
+  - [ ] Effective Zod usage
 - [ ] Documentation
   - [ ] Automated API documentation
 - [ ] Proper error handling
 
 There are also some other features that I plan on adding very soon:
-- [ ] Frontend
+- [x] Frontend
 - [ ] A script to properly populate the database
   - [ ] Equivalent scripts for other preprint repositories
 - [ ] Customizable research feeds

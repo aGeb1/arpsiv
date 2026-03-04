@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { z } from "zod";
+import { cors } from "@elysiajs/cors";
 import { papers as papersTable } from "./db/schema";
 import { db, generateEmbedding } from "./db/utils";
 
@@ -15,13 +16,14 @@ const QueryResultSchema = z.object({
 	similarity: z.number(),
 });
 
-const app = new Elysia();
+export type QueryResult = z.infer<typeof QueryResultSchema>;
 
-// Health check
-app.get("/health", () => ({ status: "ok" }));
-
-// Search endpoint
-app.get(
+const app = new Elysia()
+	.use(cors({ origin: true }))
+	// Health check
+	.get("/health", () => ({ status: "ok" }))
+	// Search endpoint
+	.get(
 	"/search",
 	async ({ query }) => {
 		const { q, limit = 10 } = query;
@@ -88,10 +90,12 @@ app.get(
 			limit: t.Optional(t.Number()),
 		}),
 	},
-);
+	);
 
 app.listen(3000, () => {
 	console.log("API running at http://localhost:3000");
 	console.log("GET /search - Vector search papers");
 	console.log("GET /health - Health check");
 });
+
+export type App = typeof app;

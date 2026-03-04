@@ -1,6 +1,6 @@
 services:
   db:
-    image: pgvector/pgvector:pg16 # Use the pgvector image
+    image: pgvector/pgvector:pg16
     container_name: my_postgres_db
     restart: always
     environment:
