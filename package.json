@@ -1,12 +1,15 @@
 {
   "name": "arpsiv",
-  "workspaces": ["frontend", "backend"],
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "private": true,
   "scripts": {
-		"migrate": "bun --filter @arpsiv/backend migrate",
-		"fetch": "bun --filter @arpsiv/backend fetch",
-		"dev": "bun --filter \"*\" --parallel dev"
-	},
+    "migrate": "bun --filter @arpsiv/backend migrate",
+    "fetch": "bun --filter @arpsiv/backend fetch",
+    "dev": "bun --filter \"*\" --parallel dev"
+  },
   "devDependencies": {
     "@types/bun": "latest"
   },

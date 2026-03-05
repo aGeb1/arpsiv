@@ -1,20 +1,19 @@
-import { createSignal, For } from 'solid-js';
-import type { App as AppType, QueryResult } from '@arpsiv/backend';
+import type { App as AppType, QueryResult } from "@arpsiv/backend";
 import { treaty } from "@elysiajs/eden";
+import { createSignal, For } from "solid-js";
 
-const app = treaty<AppType>('localhost:3000');
-
+const app = treaty<AppType>("localhost:3000");
 
 const App = () => {
-  const [healthStatus, setHealthStatus] = createSignal('');
+  const [healthStatus, setHealthStatus] = createSignal("");
   const [searchResults, setSearchResults] = createSignal<QueryResult[]>([]);
-  const [query, setQuery] = createSignal('');
+  const [query, setQuery] = createSignal("");
 
   const fetchHealth = async () => {
     const { data, error } = await app.health.get();
     if (error) {
-      console.error('Error fetching health status:', error);
-      setHealthStatus('Error');
+      console.error("Error fetching health status:", error);
+      setHealthStatus("Error");
     } else {
       setHealthStatus(data.status);
     }
@@ -23,7 +22,7 @@ const App = () => {
   const fetchSearch = async () => {
     const { data, error } = await app.search.get({ query: { q: query() } });
     if (error) {
-      console.error('Error fetching search results:', error);
+      console.error("Error fetching search results:", error);
       setSearchResults([]);
     } else {
       setSearchResults(data.results);
@@ -36,7 +35,9 @@ const App = () => {
 
       <div>
         <h2>Health Check</h2>
-        <button type="button" onClick={fetchHealth}>Check Health</button>
+        <button type="button" onClick={fetchHealth}>
+          Check Health
+        </button>
         <p>Status: {healthStatus()}</p>
       </div>
 
@@ -48,7 +49,9 @@ const App = () => {
           onInput={(e) => setQuery(e.target.value)}
           placeholder="Enter search query"
         />
-        <button type="button" onClick={fetchSearch}>Search</button>
+        <button type="button" onClick={fetchSearch}>
+          Search
+        </button>
         <ul>
           <For each={searchResults()}>
             {(result) => <li>{result.title}</li>}
