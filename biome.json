@@ -1,4 +1,7 @@
 {
+  "files": {
+    "includes": ["**", "!frontend/dist"]
+  },
   "formatter": {
     "indentStyle": "space",
     "indentWidth": 2

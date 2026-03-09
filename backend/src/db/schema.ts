@@ -1,4 +1,12 @@
-import { pgTable, text, timestamp, vector } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  vector,
+} from "drizzle-orm/pg-core";
 
 export const papers = pgTable("papers", {
   id: text("id").primaryKey(),
@@ -9,6 +17,25 @@ export const papers = pgTable("papers", {
   published: text("published").notNull(),
   arxivUrl: text("arxiv_url").notNull().unique(),
   pdfUrl: text("pdf_url"),
-  categories: text("categories").notNull(), // Comma-separated or JSON
+  categories: text("categories").notNull(), // JSON array stored as string
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const paperActions = pgTable(
+  "paper_actions",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    userId: text("user_id").notNull(),
+    paperId: text("paper_id")
+      .notNull()
+      .references(() => papers.id, { onDelete: "cascade" }),
+    isSaved: boolean("is_saved").notNull().default(false),
+    isHidden: boolean("is_hidden").notNull().default(false),
+    vote: integer("vote").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("paper_actions_user_paper_unique").on(table.userId, table.paperId),
+  ],
+);
