@@ -6,7 +6,10 @@
   "scripts": {
     "migrate": "bun run src/db/migrate.ts",
     "fetch": "bun run src/fetch.ts",
-    "dev": "bun run --watch src/index.ts"
+    "dev": "bun run --watch src/index.ts",
+    "test": "bun test tests/",
+    "test:unit": "bun test tests/utils.test.ts tests/types.test.ts tests/row-mapping.test.ts",
+    "test:api": "bun test tests/api.test.ts"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.9"

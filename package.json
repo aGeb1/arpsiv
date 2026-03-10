@@ -8,7 +8,10 @@
   "scripts": {
     "migrate": "bun --filter @arpsiv/backend migrate",
     "fetch": "bun --filter @arpsiv/backend fetch",
-    "dev": "bun --filter \"*\" --parallel dev"
+    "dev": "bun --filter '@arpsiv/backend' dev & bun --filter '@arpsiv/frontend' dev",
+    "test": "bun --filter @arpsiv/backend test",
+    "test:unit": "bun --filter @arpsiv/backend test:unit",
+    "test:api": "bun --filter @arpsiv/backend test:api"
   },
   "devDependencies": {
     "@types/bun": "latest"
