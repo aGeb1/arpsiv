@@ -52,11 +52,12 @@ a {
 
 .workspace {
   display: grid;
-  grid-template-columns: minmax(320px, 420px) 1fr;
+  grid-template-columns: 220px 380px 1fr;
   gap: 1rem;
   min-height: calc(100vh - 6rem);
 }
 
+.feeds-panel,
 .left-panel,
 .detail-panel {
   border: 1px solid var(--line);
@@ -64,6 +65,78 @@ a {
   background: color-mix(in srgb, var(--panel) 88%, white 12%);
   padding: 1rem;
   box-shadow: 0 8px 30px rgb(16 34 24 / 8%);
+}
+
+.feeds-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.feeds-panel h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.feed-item {
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.feed-item:hover {
+  background: var(--panel-strong);
+}
+
+.feed-item.active {
+  background: #ddefdf;
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.feed-item.special {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0.5rem;
+  border-radius: 0;
+}
+
+.add-feed-form {
+  margin-top: auto;
+  display: grid;
+  gap: 0.4rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.add-feed-form input {
+  padding: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.add-feed-form button {
+  padding: 0.4rem;
+  font-size: 0.85rem;
+  background: var(--accent);
+  color: white;
+  border: none;
+}
+
+.paper-list {
+  display: grid;
+  gap: 0.5rem;
+  max-height: calc(100vh - 18rem);
+  overflow: auto;
+  padding-right: 0.2rem;
 }
 
 .controls {

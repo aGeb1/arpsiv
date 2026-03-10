@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@arpsiv/backend": "workspace:*",
     "@elysiajs/eden": "^1.4.8",
     "solid-js": "^1.9.10"
   },

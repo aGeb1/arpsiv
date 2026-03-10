@@ -27,6 +27,24 @@ export const CategoryStatSchema = z.object({
   count: z.number().int().nonnegative(),
 });
 
+export const FeedSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  query: z.string().nullable(),
+  category: z.string().nullable(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
+export const FeedItemSchema = z.object({
+  id: z.number().int(),
+  feedId: z.string(),
+  paperId: z.string(),
+  status: z.enum(["new", "seen", "dismissed"]),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
 export const PaperDetailSchema = PaperListItemSchema.extend({
   related: z.array(PaperListItemSchema),
 });
@@ -37,3 +55,5 @@ export type PaperListItem = z.infer<typeof PaperListItemSchema>;
 export type PaperDetail = z.infer<typeof PaperDetailSchema>;
 export type CategoryStat = z.infer<typeof CategoryStatSchema>;
 export type QueryResult = PaperListItem;
+export type Feed = z.infer<typeof FeedSchema>;
+export type FeedItem = z.infer<typeof FeedItemSchema>;

@@ -3,6 +3,7 @@ import { Elysia } from "elysia";
 import { papers as papersTable } from "./db/schema";
 import { db } from "./db/utils";
 import { actionRoutes } from "./routes/actions";
+import { feedRoutes } from "./routes/feeds";
 import { paperRoutes } from "./routes/papers";
 import { CategoryStatSchema } from "./types";
 import { parseJsonStringArray } from "./utils";
@@ -31,6 +32,7 @@ const app = new Elysia()
   })
   .use(paperRoutes)
   .use(actionRoutes)
+  .use(feedRoutes)
   .get("/health", () => ({ status: "ok" }));
 
 app.listen(3000, () => {
@@ -38,3 +40,4 @@ app.listen(3000, () => {
 });
 
 export type App = typeof app;
+export * from "./types";

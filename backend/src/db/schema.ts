@@ -39,3 +39,32 @@ export const paperActions = pgTable(
     unique("paper_actions_user_paper_unique").on(table.userId, table.paperId),
   ],
 );
+
+export const feeds = pgTable("feeds", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  name: text("name").notNull(),
+  query: text("query"),
+  category: text("category"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const feedItems = pgTable(
+  "feed_items",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    feedId: text("feed_id")
+      .notNull()
+      .references(() => feeds.id, { onDelete: "cascade" }),
+    paperId: text("paper_id")
+      .notNull()
+      .references(() => papers.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("new"), // 'new', 'seen', 'dismissed'
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("feed_items_feed_paper_unique").on(table.feedId, table.paperId),
+  ],
+);
