@@ -91,6 +91,7 @@ Constraints:
 ### `/feeds`
 - Source: `feeds` filtered by `user_id`.
 - Returns stored `config_yaml` (or derived YAML when missing).
+- Frontend currently edits `configYaml` text and posts it back; backend treats YAML as input and persists normalized columns too.
 
 ### `/feeds/:id/papers`
 - Validates feed ownership.

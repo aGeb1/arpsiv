@@ -6,7 +6,15 @@ import type {
   PaperListItem,
 } from "@arpsiv/backend";
 import { treaty } from "@elysiajs/eden";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  onMount,
+} from "solid-js";
+import { buildFeedConfigText, defaultNewFeedConfigText } from "./feed-config-text";
 import "./App.css";
 
 const app = treaty<AppType>("localhost:3000");
@@ -23,13 +31,9 @@ const App = () => {
   const [selectedFeedId, setSelectedFeedId] = createSignal<string | "search">(
     "search",
   );
-  const [feedStatus, setFeedStatus] = createSignal<
-    "new" | "seen" | "dismissed"
-  >("new");
-
-  const [newFeedName, setNewFeedName] = createSignal("");
-  const [newFeedQuery, setNewFeedQuery] = createSignal("");
-  const [newFeedCategory, setNewFeedCategory] = createSignal("");
+  const [feedStatus, setFeedStatus] = createSignal<"new" | "seen" | "dismissed">(
+    "new",
+  );
 
   const [papers, setPapers] = createSignal<PaperListItem[]>([]);
   const [selectedPaperId, setSelectedPaperId] = createSignal<string | null>(
@@ -45,7 +49,32 @@ const App = () => {
   const [busyAction, setBusyAction] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
 
+  const [isFeedEditorOpen, setIsFeedEditorOpen] = createSignal(false);
+  const [feedEditorYaml, setFeedEditorYaml] = createSignal(defaultNewFeedConfigText);
+  const [editingFeedId, setEditingFeedId] = createSignal<string | null>(null);
+  const [isSavingFeed, setIsSavingFeed] = createSignal(false);
+  const [feedEditorError, setFeedEditorError] = createSignal<string | null>(null);
+
   const activePaper = createMemo(() => selectedPaper());
+  const selectedFeed = createMemo(() =>
+    feeds().find((feed) => feed.id === selectedFeedId()) ?? null,
+  );
+
+  const extractApiError = (apiError: unknown, fallback: string): string => {
+    if (!apiError) return fallback;
+    if (typeof apiError === "string") return apiError;
+    if (apiError instanceof Error) return apiError.message;
+
+    const maybe = apiError as { value?: { error?: string }; message?: string };
+    return maybe.value?.error ?? maybe.message ?? fallback;
+  };
+
+  const feedTextForEditor = (feed: Feed) =>
+    buildFeedConfigText({
+      name: feed.name,
+      query: feed.query,
+      category: feed.category,
+    });
 
   const fetchFeeds = async () => {
     const { data, error: apiError } = await app.feeds.get({
@@ -54,20 +83,59 @@ const App = () => {
     if (!apiError && data) setFeeds(data.feeds);
   };
 
-  const createFeed = async () => {
-    if (!newFeedName()) return;
-    const { error: apiError } = await app.feeds.post({
-      userId: USER_ID,
-      name: newFeedName(),
-      query: newFeedQuery() || undefined,
-      category: newFeedCategory() || undefined,
-    });
-    if (!apiError) {
-      setNewFeedName("");
-      setNewFeedQuery("");
-      setNewFeedCategory("");
-      await fetchFeeds();
+  const openCreateFeedEditor = () => {
+    setEditingFeedId(null);
+    setFeedEditorYaml(defaultNewFeedConfigText);
+    setFeedEditorError(null);
+    setIsFeedEditorOpen(true);
+  };
+
+  const openEditFeedEditor = (feed: Feed) => {
+    setEditingFeedId(feed.id);
+    setFeedEditorYaml(feedTextForEditor(feed));
+    setFeedEditorError(null);
+    setIsFeedEditorOpen(true);
+  };
+
+  const closeFeedEditor = () => {
+    setIsFeedEditorOpen(false);
+    setEditingFeedId(null);
+    setFeedEditorError(null);
+  };
+
+  const saveFeedFromEditor = async () => {
+    const configYaml = feedEditorYaml().trim();
+    if (!configYaml) {
+      setFeedEditorError("Config cannot be empty.");
+      return;
     }
+
+    setIsSavingFeed(true);
+    setFeedEditorError(null);
+
+    const feedId = editingFeedId();
+    const result = feedId
+      ? await app.feeds({ id: feedId }).put(
+          { configYaml },
+          { query: { userId: USER_ID } },
+        )
+      : await app.feeds.post({ userId: USER_ID, configYaml });
+
+    setIsSavingFeed(false);
+
+    if (result.error || !result.data) {
+      setFeedEditorError(extractApiError(result.error, "Failed to save feed."));
+      return;
+    }
+
+    await fetchFeeds();
+    const nextFeedId = result.data.feed?.id;
+    if (nextFeedId) {
+      setSelectedFeedId(nextFeedId);
+      setFeedStatus("new");
+    }
+    await fetchPapers();
+    closeFeedEditor();
   };
 
   const deleteFeed = async (id: string) => {
@@ -77,6 +145,7 @@ const App = () => {
     if (!apiError) {
       if (selectedFeedId() === id) setSelectedFeedId("search");
       await fetchFeeds();
+      await fetchPapers();
     }
   };
 
@@ -125,7 +194,7 @@ const App = () => {
       return;
     }
 
-    const { results } = result.data;
+    const results = result.data.results ?? [];
     setPapers(results);
 
     const currentSelection = selectedPaperId();
@@ -197,7 +266,17 @@ const App = () => {
     }
   };
 
+  onMount(() => {
+    void fetchCategories();
+    void fetchFeeds();
+  });
+
   createEffect(() => {
+    query();
+    sort();
+    selectedCategory();
+    selectedFeedId();
+    feedStatus();
     void fetchPapers();
   });
 
@@ -210,9 +289,6 @@ const App = () => {
     }
   });
 
-  void fetchCategories();
-  void fetchFeeds();
-
   return (
     <main class="app-shell">
       <header class="top-bar">
@@ -223,6 +299,9 @@ const App = () => {
       <section class="workspace">
         <aside class="feeds-panel">
           <h2>Feeds</h2>
+          <button type="button" class="primary" onClick={openCreateFeedEditor}>
+            + New Feed Config
+          </button>
           <div class="feed-list">
             <button
               type="button"
@@ -244,32 +323,33 @@ const App = () => {
             </For>
           </div>
 
-          <div class="add-feed-form">
-            <input
-              placeholder="Feed Name"
-              value={newFeedName()}
-              onInput={(e) => setNewFeedName(e.currentTarget.value)}
-            />
-            <input
-              placeholder="Keywords (Optional)"
-              value={newFeedQuery()}
-              onInput={(e) => setNewFeedQuery(e.currentTarget.value)}
-            />
-            <select
-              value={newFeedCategory()}
-              onChange={(e) => setNewFeedCategory(e.currentTarget.value)}
-            >
-              <option value="">All Categories</option>
-              <For each={categories()}>
-                {(category) => (
-                  <option value={category.name}>{category.name}</option>
-                )}
-              </For>
-            </select>
-            <button type="button" onClick={createFeed}>
-              Add Feed
-            </button>
-          </div>
+          <Show when={isFeedEditorOpen()}>
+            <div class="config-editor">
+              <strong>{editingFeedId() ? "Edit Feed Config" : "New Feed Config"}</strong>
+              <textarea
+                value={feedEditorYaml()}
+                onInput={(e) => setFeedEditorYaml(e.currentTarget.value)}
+                class="config-textarea"
+                spellcheck={false}
+              />
+              <Show when={feedEditorError()}>
+                {(message) => <p class="error editor-error">{message()}</p>}
+              </Show>
+              <div class="editor-actions">
+                <button type="button" onClick={closeFeedEditor}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  class="primary"
+                  disabled={isSavingFeed()}
+                  onClick={() => void saveFeedFromEditor()}
+                >
+                  {isSavingFeed() ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </div>
+          </Show>
         </aside>
 
         <aside class="left-panel">
@@ -292,15 +372,24 @@ const App = () => {
                   </select>
                   <button
                     type="button"
-                    class="danger"
                     onClick={() => {
-                      const id = selectedFeedId();
-                      if (id !== "search") deleteFeed(id);
+                      const feed = selectedFeed();
+                      if (feed) openEditFeedEditor(feed);
                     }}
                   >
-                    Delete Feed
+                    Edit Config
                   </button>
                 </div>
+                <button
+                  type="button"
+                  class="danger"
+                  onClick={() => {
+                    const id = selectedFeedId();
+                    if (id !== "search") void deleteFeed(id);
+                  }}
+                >
+                  Delete Feed
+                </button>
               </div>
             }
           >
