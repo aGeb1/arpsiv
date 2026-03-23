@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, notInArray, sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import {
   feedItems,
@@ -7,6 +7,9 @@ import {
   papers as papersTable,
 } from "../db/schema";
 import { db } from "../db/utils";
+import { resolveFeedConfigInput } from "../feed-payload";
+import { type FeedConfig, serializeFeedConfigYaml } from "../feed-config";
+import { paperMatchesFeedConfig } from "../feed-matching";
 import {
   DEFAULT_LIMIT,
   MAX_LIMIT,
@@ -24,7 +27,19 @@ export const feedRoutes = new Elysia()
         .from(feeds)
         .where(eq(feeds.userId, userId))
         .orderBy(desc(feeds.createdAt));
-      return { feeds: results };
+
+      return {
+        feeds: results.map((feed) => ({
+          ...feed,
+          configYaml:
+            feed.configYaml ??
+            serializeFeedConfigYaml({
+              name: feed.name,
+              query: feed.query,
+              category: feed.category,
+            }),
+        })),
+      };
     },
     {
       query: t.Object({
@@ -34,18 +49,37 @@ export const feedRoutes = new Elysia()
   )
   .post(
     "/feeds",
-    async ({ body }) => {
+    async ({ body, set }) => {
       const userId = normalizeUserId(body.userId);
       const id = crypto.randomUUID();
+
+      let config: FeedConfig;
+      try {
+        config = resolveFeedConfigInput({
+          name: body.name,
+          query: body.query,
+          category: body.category,
+          configYaml: body.configYaml,
+        });
+      } catch (error) {
+        set.status = 400;
+        return {
+          error:
+            error instanceof Error ? error.message : "Invalid feed config",
+        };
+      }
+
+      const configYaml = serializeFeedConfigYaml(config);
 
       const [newFeed] = await db
         .insert(feeds)
         .values({
           id,
           userId,
-          name: body.name,
-          query: body.query,
-          category: body.category,
+          name: config.name,
+          query: config.query,
+          category: config.category,
+          configYaml,
         })
         .returning();
 
@@ -54,24 +88,7 @@ export const feedRoutes = new Elysia()
       const feedItemsToInsert = [];
 
       for (const paper of allPapers) {
-        let matches = true;
-
-        // Use the same matching logic as the fetcher
-        if (body.category && !paper.categories.includes(body.category)) {
-          matches = false;
-        }
-
-        if (matches && body.query) {
-          const q = body.query.toLowerCase();
-          const inTitle = paper.title.toLowerCase().includes(q);
-          const inSummary = paper.summary.toLowerCase().includes(q);
-          const inAuthors = paper.authors.toLowerCase().includes(q);
-          if (!inTitle && !inSummary && !inAuthors) {
-            matches = false;
-          }
-        }
-
-        if (matches) {
+        if (paperMatchesFeedConfig(paper, config)) {
           feedItemsToInsert.push({
             feedId: id,
             paperId: paper.id,
@@ -88,14 +105,121 @@ export const feedRoutes = new Elysia()
           .onConflictDoNothing();
       }
 
-      return { feed: newFeed, matchedCount: feedItemsToInsert.length };
+      return {
+        feed: {
+          ...newFeed,
+          configYaml,
+        },
+        matchedCount: feedItemsToInsert.length,
+      };
     },
     {
       body: t.Object({
         userId: t.Optional(t.String()),
-        name: t.String(),
-        query: t.Optional(t.String()),
-        category: t.Optional(t.String()),
+        name: t.Optional(t.String()),
+        query: t.Optional(t.Nullable(t.String())),
+        category: t.Optional(t.Nullable(t.String())),
+        configYaml: t.Optional(t.String()),
+      }),
+    },
+  )
+  .put(
+    "/feeds/:id",
+    async ({ params, body, query, set }) => {
+      const userId = normalizeUserId(query.userId);
+
+      const [existingFeed] = await db
+        .select()
+        .from(feeds)
+        .where(and(eq(feeds.id, params.id), eq(feeds.userId, userId)))
+        .limit(1);
+
+      if (!existingFeed) {
+        set.status = 404;
+        return { error: "Feed not found" };
+      }
+
+      let config: FeedConfig;
+      try {
+        config = resolveFeedConfigInput({
+          name: body.name,
+          query: body.query,
+          category: body.category,
+          configYaml: body.configYaml,
+        });
+      } catch (error) {
+        set.status = 400;
+        return {
+          error:
+            error instanceof Error ? error.message : "Invalid feed config",
+        };
+      }
+
+      const configYaml = serializeFeedConfigYaml(config);
+
+      const [updatedFeed] = await db
+        .update(feeds)
+        .set({
+          name: config.name,
+          query: config.query,
+          category: config.category,
+          configYaml,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(feeds.id, params.id), eq(feeds.userId, userId)))
+        .returning();
+
+      const allPapers = await db.select().from(papersTable);
+      const matchingPaperIds = allPapers
+        .filter((paper) => paperMatchesFeedConfig(paper, config))
+        .map((paper) => paper.id);
+
+      if (matchingPaperIds.length > 0) {
+        await db
+          .delete(feedItems)
+          .where(
+            and(
+              eq(feedItems.feedId, params.id),
+              notInArray(feedItems.paperId, matchingPaperIds),
+            ),
+          );
+      } else {
+        await db.delete(feedItems).where(eq(feedItems.feedId, params.id));
+      }
+
+      const feedItemsToInsert = matchingPaperIds.map((paperId) => ({
+        feedId: params.id,
+        paperId,
+        status: "new" as const,
+      }));
+
+      if (feedItemsToInsert.length > 0) {
+        await db
+          .insert(feedItems)
+          .values(feedItemsToInsert)
+          .onConflictDoNothing();
+      }
+
+      return {
+        feed: {
+          ...updatedFeed,
+          configYaml,
+        },
+        matchedCount: matchingPaperIds.length,
+      };
+    },
+    {
+      params: t.Object({
+        id: t.String(),
+      }),
+      query: t.Object({
+        userId: t.Optional(t.String()),
+      }),
+      body: t.Object({
+        name: t.Optional(t.String()),
+        query: t.Optional(t.Nullable(t.String())),
+        category: t.Optional(t.Nullable(t.String())),
+        configYaml: t.Optional(t.String()),
       }),
     },
   )

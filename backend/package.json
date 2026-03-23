@@ -8,7 +8,7 @@
     "fetch": "bun run src/fetch.ts",
     "dev": "bun run --watch src/index.ts",
     "test": "bun test tests/",
-    "test:unit": "bun test tests/utils.test.ts tests/types.test.ts tests/row-mapping.test.ts",
+    "test:unit": "bun test tests/utils.test.ts tests/types.test.ts tests/row-mapping.test.ts tests/feed-config.test.ts tests/feed-payload.test.ts tests/feed-matching.test.ts",
     "test:api": "bun test tests/api.test.ts"
   },
   "devDependencies": {

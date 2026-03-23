@@ -1,5 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import { feedItems, feeds, papers as papersTable } from "./db/schema";
+import { paperMatchesFeedConfig } from "./feed-matching";
 import { db, generateEmbedding, queryClientInstance } from "./db/utils";
 
 const parser = new XMLParser({ ignoreAttributes: false });
@@ -222,23 +223,12 @@ async function savePaper(entry: NormalizedArxivEntry, skipEmbeddings: boolean) {
   // Populate feed_items
   const allFeeds = await db.select().from(feeds);
   for (const feed of allFeeds) {
-    let matches = true;
-
-    if (feed.category && !entry.categories.includes(feed.category)) {
-      matches = false;
-    }
-
-    if (matches && feed.query) {
-      const q = feed.query.toLowerCase();
-      const inTitle = entry.title.toLowerCase().includes(q);
-      const inSummary = entry.summary.toLowerCase().includes(q);
-      const inAuthors = entry.authors.some((a) => a.toLowerCase().includes(q));
-      if (!inTitle && !inSummary && !inAuthors) {
-        matches = false;
-      }
-    }
-
-    if (matches) {
+    if (
+      paperMatchesFeedConfig(entry, {
+        query: feed.query,
+        category: feed.category,
+      })
+    ) {
       await db
         .insert(feedItems)
         .values({

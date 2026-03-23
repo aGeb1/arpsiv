@@ -48,6 +48,7 @@ arψiv is an arxiv-sanity-style research paper triage app. It ingests papers fro
 ```
 
 ## Key Patterns & Conventions
+- **Planning docs convention.** `TODO.md` is for longer-term roadmap/debt; `PLAN.md` is for per-revision implementation plans.
 - **No auth yet.** User identity is a plain string (`"default"`) passed as query/body param `userId`.
 - **JSON-in-text columns.** `authors` and `categories` are stored as JSON-stringified arrays in `text` columns; parsed at read time via `parseJsonStringArray()`.
 - **Vector search.** Similarity = `1 - (embedding <=> query_embedding)` using pgvector cosine distance. The `<=>` operator is cosine distance.

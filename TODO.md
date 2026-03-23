@@ -16,6 +16,7 @@
 - [ ] `frontend/src/utils.ts` is empty — remove or populate
 - [ ] No proper error handling — errors swallowed, console.error'd, or thrown as raw strings
 - [ ] No user-facing error recovery
+- [ ] Resolve long-term source-of-truth conflict risk between YAML feed configs and normalized feed columns in DB
 
 ## Features
 - [ ] Authentication / authorization (currently just a `"default"` userId string)

@@ -32,6 +32,7 @@ export const FeedSchema = z.object({
   name: z.string(),
   query: z.string().nullable(),
   category: z.string().nullable(),
+  configYaml: z.string().optional(),
   createdAt: z.date(),
   updatedAt: z.date(),
 });

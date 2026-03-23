@@ -231,8 +231,48 @@ describe("API Integration — Feeds", () => {
     const body = await res.json();
     expect(body).toHaveProperty("feed");
     expect(body.feed.name).toBe("Test Feed");
+    expect(body.feed).toHaveProperty("configYaml");
+    expect(typeof body.feed.configYaml).toBe("string");
     expect(body).toHaveProperty("matchedCount");
     testFeedId = body.feed.id;
+  });
+
+  test("POST /feeds supports YAML-only creation", async () => {
+    const res = await fetch(`${API_BASE}/feeds`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: "test-feed-user",
+        configYaml: "name: YAML Feed\nquery: retrieval\ncategory: cs.IR\n",
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.feed.name).toBe("YAML Feed");
+    expect(body.feed.query).toBe("retrieval");
+    expect(body.feed.category).toBe("cs.IR");
+    expect(body.feed.configYaml).toContain("name:");
+
+    // cleanup yaml-only test feed
+    await fetch(`${API_BASE}/feeds/${body.feed.id}?userId=test-feed-user`, {
+      method: "DELETE",
+    });
+  });
+
+  test("POST /feeds rejects malformed YAML", async () => {
+    const res = await fetch(`${API_BASE}/feeds`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: "test-feed-user",
+        configYaml: "name: [broken",
+      }),
+    });
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body).toHaveProperty("error");
   });
 
   test("GET /feeds/:id/papers returns papers for feed", async () => {
@@ -245,6 +285,42 @@ describe("API Integration — Feeds", () => {
     expect(body).toHaveProperty("results");
     expect(Array.isArray(body.results)).toBe(true);
     expect(body).toHaveProperty("hasMore");
+  });
+
+  test("PUT /feeds/:id updates feed from YAML", async () => {
+    if (!testFeedId) return;
+
+    const res = await fetch(`${API_BASE}/feeds/${testFeedId}?userId=test-feed-user`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        configYaml: "name: Updated Feed\nquery: graph\ncategory: cs.LG\n",
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.feed.name).toBe("Updated Feed");
+    expect(body.feed.query).toBe("graph");
+    expect(body.feed.category).toBe("cs.LG");
+    expect(body.feed.configYaml).toContain("name:");
+    expect(typeof body.matchedCount).toBe("number");
+  });
+
+  test("PUT /feeds/:id rejects schema-invalid YAML", async () => {
+    if (!testFeedId) return;
+
+    const res = await fetch(`${API_BASE}/feeds/${testFeedId}?userId=test-feed-user`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        configYaml: "query: no-name\n",
+      }),
+    });
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body).toHaveProperty("error");
   });
 
   test("POST /feeds/:id/papers/:paperId/status updates status", async () => {

@@ -181,6 +181,14 @@ describe("FeedSchema", () => {
     expect(result.category).toBeNull();
   });
 
+  test("allows optional configYaml", () => {
+    const result = FeedSchema.parse({
+      ...validFeed,
+      configYaml: "name: ML Papers",
+    });
+    expect(result.configYaml).toContain("name:");
+  });
+
   test("rejects missing name", () => {
     const { name, ...noName } = validFeed;
     expect(() => FeedSchema.parse(noName)).toThrow();

@@ -46,6 +46,7 @@ export const feeds = pgTable("feeds", {
   name: text("name").notNull(),
   query: text("query"),
   category: text("category"),
+  configYaml: text("config_yaml"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
