@@ -1,70 +1,27 @@
-# arψiv
+# arΨiv
 
-The goal of arψiv ( pronounced /ˈɑɹpˌsaɪv/ ) is to keep you ( or anyone else for that matter ) up to date on the latest research in a given field with a user experience comparable to [arxiv-sanity](https://github.com/karpathy/arxiv-sanity-lite) or [Scholar Inbox](https://scholar-inbox.com). In the future it will have neat features like complex semantic filters and RSS feeds with the most pertinent research. Right now it just queries a mostly empty vector database, and that's pretty cool too.
+The goal of arΨiv ( pronounced /ˈɑɹpˌsaɪv/ ) is to keep you ( or anyone else for that matter ) up to date on the latest research in a given field with a user experience comparable to [arxiv-sanity](https://github.com/karpathy/arxiv-sanity-lite) or [Scholar Inbox](https://scholar-inbox.com). A lot of features have already been implemented and it has the façade of something usable, but useful it is not ( yet ). It's also completely vibecoded, but I'm making efforts to refactor as I work so that it's not terrible.
 
-## Install
+Current capabilities:
+- ingest papers from arXiv
+- generate/store embeddings (pgvector + Ollama)
+- search and filter papers
+- save/hide/vote papers per user
+- create and edit feed configs via YAML/config text in the frontend
 
-To set up the project, install the Bun dependencies:
+
+## Quick start
 
 ```bash
 bun install
-```
-
-then spin up a Postgres container:
-
-```bash
 docker compose up -d
-```
-
-then generate the Drizzle ORM schemas ( although this might have been done for you ):
-
-```bash
-bun run drizzle-kit generate
-```
-
-then migrate:
-
-```bash
 bun run migrate
-```
-
-Before populating the database you need the AI model that creates vector embeddings for the papers, which runs through Ollama. The docs are [here](https://docs.ollama.com/) but once it's running you're going to want to get the specific model used for this project:
-
-```bash
 ollama pull qwen3-embedding:0.6b
-```
-
-then "populate" the database with the latest arXiv papers ( although right now it only gets the last ten papers, so not quite populating ):
-
-```bash
 bun run fetch
-```
-
-and then run the servers:
-
-```bash
 bun run dev
 ```
 
-I'm probably missing something but this should be enough information so you can fill in the blanks yourself.
-
-## To do
-
-This is less of a roadmap and more of a list of the most minimal elements of code maintenance that I just didn't feel like doing:
-- [ ] Continuous testing
-- [ ] _Any_ testing
-- [ ] Well thought out type validation
-  - [ ] Effective Zod usage
-- [ ] Documentation
-  - [ ] Automated API documentation
-- [ ] Proper error handling
-
-There are also some other features that I plan on adding very soon:
-- [x] Frontend
-- [ ] A script to properly populate the database
-  - [ ] Equivalent scripts for other preprint repositories
-- [ ] Customizable research feeds
-  - [ ] Integrations for RSS and mailing lists
+Frontend's at `http://localhost:5173`, backend's at `http://localhost:3000`. There's no documentation, just random AI-generated Markdown files.
 
 ## LICENSE
 
