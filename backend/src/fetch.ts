@@ -1,6 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
-import { feedItems, feeds, papers as papersTable } from "./db/schema";
-import { paperMatchesFeedConfig } from "./feed-matching";
+import { papers as papersTable } from "./db/schema";
 import { db, generateEmbedding, queryClientInstance } from "./db/utils";
 
 const parser = new XMLParser({ ignoreAttributes: false });
@@ -219,26 +218,6 @@ async function savePaper(entry: NormalizedArxivEntry, skipEmbeddings: boolean) {
         categories: JSON.stringify(entry.categories),
       },
     });
-
-  // Populate feed_items
-  const allFeeds = await db.select().from(feeds);
-  for (const feed of allFeeds) {
-    if (
-      paperMatchesFeedConfig(entry, {
-        query: feed.query,
-        category: feed.category,
-      })
-    ) {
-      await db
-        .insert(feedItems)
-        .values({
-          feedId: feed.id,
-          paperId: entry.id,
-          status: "new",
-        })
-        .onConflictDoNothing();
-    }
-  }
 }
 
 async function ingestArxiv(query: string) {

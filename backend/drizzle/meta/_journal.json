@@ -15,6 +15,13 @@
       "when": 1774249854674,
       "tag": "0001_abandoned_shinobi_shaw",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1774252200000,
+      "tag": "0002_silent_graymalkin",
+      "breakpoints": true
     }
   ]
 }

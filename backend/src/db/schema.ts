@@ -51,10 +51,11 @@ export const feeds = pgTable("feeds", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-export const feedItems = pgTable(
-  "feed_items",
+export const feedPaperStatus = pgTable(
+  "feed_paper_status",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    userId: text("user_id").notNull(),
     feedId: text("feed_id")
       .notNull()
       .references(() => feeds.id, { onDelete: "cascade" }),
@@ -66,6 +67,10 @@ export const feedItems = pgTable(
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [
-    unique("feed_items_feed_paper_unique").on(table.feedId, table.paperId),
+    unique("feed_paper_status_user_feed_paper_unique").on(
+      table.userId,
+      table.feedId,
+      table.paperId,
+    ),
   ],
 );

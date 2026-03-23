@@ -1,15 +1,10 @@
-import { and, desc, eq, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
-import {
-  feedItems,
-  feeds,
-  paperActions,
-  papers as papersTable,
-} from "../db/schema";
+import { feedPaperStatus, feeds, paperActions, papers as papersTable } from "../db/schema";
 import { db } from "../db/utils";
-import { resolveFeedConfigInput } from "../feed-payload";
 import { type FeedConfig, serializeFeedConfigYaml } from "../feed-config";
 import { paperMatchesFeedConfig } from "../feed-matching";
+import { resolveFeedConfigInput } from "../feed-payload";
 import {
   DEFAULT_LIMIT,
   MAX_LIMIT,
@@ -83,34 +78,17 @@ export const feedRoutes = new Elysia()
         })
         .returning();
 
-      // Backfill existing papers into the new feed
       const allPapers = await db.select().from(papersTable);
-      const feedItemsToInsert = [];
-
-      for (const paper of allPapers) {
-        if (paperMatchesFeedConfig(paper, config)) {
-          feedItemsToInsert.push({
-            feedId: id,
-            paperId: paper.id,
-            status: "new",
-          });
-        }
-      }
-
-      if (feedItemsToInsert.length > 0) {
-        // Insert in batches if there are many matches
-        await db
-          .insert(feedItems)
-          .values(feedItemsToInsert)
-          .onConflictDoNothing();
-      }
+      const matchedCount = allPapers.filter((paper) =>
+        paperMatchesFeedConfig(paper, config),
+      ).length;
 
       return {
         feed: {
           ...newFeed,
           configYaml,
         },
-        matchedCount: feedItemsToInsert.length,
+        matchedCount,
       };
     },
     {
@@ -170,42 +148,16 @@ export const feedRoutes = new Elysia()
         .returning();
 
       const allPapers = await db.select().from(papersTable);
-      const matchingPaperIds = allPapers
-        .filter((paper) => paperMatchesFeedConfig(paper, config))
-        .map((paper) => paper.id);
-
-      if (matchingPaperIds.length > 0) {
-        await db
-          .delete(feedItems)
-          .where(
-            and(
-              eq(feedItems.feedId, params.id),
-              notInArray(feedItems.paperId, matchingPaperIds),
-            ),
-          );
-      } else {
-        await db.delete(feedItems).where(eq(feedItems.feedId, params.id));
-      }
-
-      const feedItemsToInsert = matchingPaperIds.map((paperId) => ({
-        feedId: params.id,
-        paperId,
-        status: "new" as const,
-      }));
-
-      if (feedItemsToInsert.length > 0) {
-        await db
-          .insert(feedItems)
-          .values(feedItemsToInsert)
-          .onConflictDoNothing();
-      }
+      const matchedCount = allPapers.filter((paper) =>
+        paperMatchesFeedConfig(paper, config),
+      ).length;
 
       return {
         feed: {
           ...updatedFeed,
           configYaml,
         },
-        matchedCount: matchingPaperIds.length,
+        matchedCount,
       };
     },
     {
@@ -243,7 +195,7 @@ export const feedRoutes = new Elysia()
   )
   .get(
     "/feeds/:id/papers",
-    async ({ params, query }) => {
+    async ({ params, query, set }) => {
       const userId = normalizeUserId(query.userId);
       const status = query.status ?? "new";
       const limit = Math.min(
@@ -251,6 +203,42 @@ export const feedRoutes = new Elysia()
         MAX_LIMIT,
       );
       const offset = Math.max(query.offset ?? 0, 0);
+
+      const [feed] = await db
+        .select()
+        .from(feeds)
+        .where(and(eq(feeds.id, params.id), eq(feeds.userId, userId)))
+        .limit(1);
+
+      if (!feed) {
+        set.status = 404;
+        return { error: "Feed not found" };
+      }
+
+      const conditions = [];
+
+      if (feed.category) {
+        conditions.push(sql`${papersTable.categories} LIKE ${`%"${feed.category}"%`}`);
+      }
+
+      if (feed.query) {
+        const q = `%${feed.query}%`;
+        conditions.push(
+          or(
+            ilike(papersTable.title, q),
+            ilike(papersTable.summary, q),
+            ilike(papersTable.authors, q),
+          ),
+        );
+      }
+
+      if (status === "new") {
+        conditions.push(
+          or(eq(feedPaperStatus.status, "new"), sql`${feedPaperStatus.status} IS NULL`),
+        );
+      } else {
+        conditions.push(eq(feedPaperStatus.status, status));
+      }
 
       const rows = await db
         .select({
@@ -266,11 +254,8 @@ export const feedRoutes = new Elysia()
           isSaved: paperActions.isSaved,
           isHidden: paperActions.isHidden,
           vote: paperActions.vote,
-          feedItemId: feedItems.id,
-          feedStatus: feedItems.status,
         })
-        .from(feedItems)
-        .innerJoin(papersTable, eq(feedItems.paperId, papersTable.id))
+        .from(papersTable)
         .leftJoin(
           paperActions,
           and(
@@ -278,14 +263,15 @@ export const feedRoutes = new Elysia()
             eq(paperActions.userId, userId),
           ),
         )
-        .innerJoin(feeds, eq(feedItems.feedId, feeds.id))
-        .where(
+        .leftJoin(
+          feedPaperStatus,
           and(
-            eq(feeds.id, params.id),
-            eq(feeds.userId, userId),
-            eq(feedItems.status, status),
+            eq(feedPaperStatus.feedId, params.id),
+            eq(feedPaperStatus.paperId, papersTable.id),
+            eq(feedPaperStatus.userId, userId),
           ),
         )
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(desc(papersTable.published), desc(papersTable.createdAt))
         .limit(limit + 1)
         .offset(offset);
@@ -319,10 +305,9 @@ export const feedRoutes = new Elysia()
   )
   .post(
     "/feeds/:id/papers/:paperId/status",
-    async ({ params, body, query }) => {
+    async ({ params, body, query, set }) => {
       const userId = normalizeUserId(query.userId);
 
-      // Ensure the feed belongs to the user
       const [feed] = await db
         .select()
         .from(feeds)
@@ -330,18 +315,30 @@ export const feedRoutes = new Elysia()
         .limit(1);
 
       if (!feed) {
-        throw new Error("Feed not found");
+        set.status = 404;
+        return { error: "Feed not found" };
       }
 
       await db
-        .update(feedItems)
-        .set({ status: body.status, updatedAt: new Date() })
-        .where(
-          and(
-            eq(feedItems.feedId, params.id),
-            eq(feedItems.paperId, params.paperId),
-          ),
-        );
+        .insert(feedPaperStatus)
+        .values({
+          userId,
+          feedId: params.id,
+          paperId: params.paperId,
+          status: body.status,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [
+            feedPaperStatus.userId,
+            feedPaperStatus.feedId,
+            feedPaperStatus.paperId,
+          ],
+          set: {
+            status: body.status,
+            updatedAt: new Date(),
+          },
+        });
 
       return { success: true };
     },

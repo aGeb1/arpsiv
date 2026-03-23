@@ -1,71 +1,60 @@
-# Plan: YAML-defined, editable feed options in the frontend
+# Plan: Remove `feed_items` and compute feed membership from `papers`
 
 ## Goal
-Move feed option configuration to user-editable YAML files (edited in-browser), so feed definitions can be created and updated after initial creation while preserving current feed attributes.
+Eliminate the `feed_items` materialized membership table and derive feed results directly from `papers` + feed config (`feeds.query`, `feeds.category`, `config_yaml`).
 
-## Scope
-- Frontend UX for creating/editing feed configs as YAML
-- Backend support for storing/loading/updating YAML-backed feed configs
-- Backward-compatible migration from current `feeds` attributes
+## Why
+- Avoid synchronization bugs between feed config and cached membership rows.
+- Make feed edits instantly reflected without rematch backfills.
+- Simplify ingestion by removing feed-item writes from ingest path.
 
-## Proposed data model
-1. Keep existing canonical feed attributes (`name`, `query`, `categories`, etc.) for compatibility.
-2. Add a YAML source field (e.g. `feeds.configYaml` as text) that mirrors those attributes.
-3. Define one canonical schema for feed config (Zod + TypeScript type) and use it for:
-   - YAML validation
-   - conversion to DB fields
-   - frontend form/editor defaults
+## Scope for this revision
+1. Backend-first refactor (schema + routes + matching/query logic).
+2. Keep frontend API contract stable enough to continue frontend YAML work.
+3. Preserve feed status behavior (`new`, `seen`, `dismissed`) via a replacement status mechanism.
 
-## Backend plan
-1. **Schema + migration**
-   - Add `configYaml` (text, nullable initially) to `feeds`.
-   - Backfill existing rows by serializing current feed attributes to YAML.
-2. **Validation + parsing**
-   - Add a shared parser/validator for YAML -> `FeedConfig` (safe errors with line/field hints).
-   - Add serializer for `FeedConfig` -> YAML.
-3. **API updates**
-   - Extend feed create/update endpoints to accept either structured fields or YAML payload.
-   - Return both parsed attributes and raw YAML for editor round-tripping.
-   - Add explicit update endpoint for YAML edits (or unify into PUT `/feeds/:id`).
-4. **Matching consistency**
-   - Use parsed config everywhere feed matching is performed (create, fetch ingest, backfill) so behavior is consistent.
+## Proposed data model change
+1. **Drop `feed_items`** table.
+2. Add a new table for per-user per-feed per-paper triage status (or extend `paper_actions` in a follow-up):
+   - suggested now: `feed_paper_status` with unique `(user_id, feed_id, paper_id)`
+   - fields: `status`, timestamps
+3. Keep `feeds` as config metadata source (`name/query/category/config_yaml`).
 
-## Frontend plan
-1. **Editor UX**
-   - Add YAML editor panel/modal for feed create + edit.
-   - Start from generated template populated with current feed attributes.
-   - Show inline validation errors from backend (and optional client pre-validate).
-2. **Create flow**
-   - “New feed” opens YAML template.
-   - Save sends YAML to backend; backend returns normalized config + feed.
-3. **Edit flow**
-   - Existing feed can be reopened in YAML editor and updated post-creation.
-   - Preserve unknown keys/comments where possible (or document normalization if not).
-4. **Safety UX**
-   - Dirty-state prompt, reset-to-template, and YAML examples/help text.
+## Query strategy
+- `GET /feeds/:id/papers` becomes:
+  1) validate feed ownership
+  2) build paper match predicates from feed config
+  3) left join user paper actions + feed status table
+  4) apply status filter semantics (`new` = no status row or explicit `new`)
+  5) order by publish date / created_at
 
-## Migration strategy
-1. Introduce YAML support without breaking existing clients.
-2. Backfill all feeds with generated YAML.
-3. Switch frontend to YAML-first editing.
-4. Optionally deprecate direct structured field editing later.
+## Route changes
+1. `POST /feeds`
+   - insert feed only (no backfill loop over all papers)
+2. `PUT /feeds/:id`
+   - update feed config only (no membership delete/insert)
+3. `POST /feeds/:id/papers/:paperId/status`
+   - upsert into replacement status table
 
-## Testing checklist
-- Parse/validate success for valid YAML configs.
-- Clear errors for malformed YAML / schema violations.
-- Round-trip stability: attributes -> YAML -> attributes.
-- Feed matching parity before/after migration.
-- End-to-end create/edit feed via YAML in UI.
+## Ingestion changes
+- Remove feed-matching writes from `fetch.ts`.
+- Ingest should only upsert `papers` (and embeddings if enabled).
 
-## Risks / decisions to resolve
-- Whether YAML is canonical source of truth or derived representation.
-- Comment/order preservation requirements in editor saves.
-- How strict schema evolution should be for future feed options.
-- Whether to store one YAML blob in DB or actual files on disk/object storage.
+## Migration plan
+1. Add replacement status table.
+2. Backfill status rows from `feed_items`.
+3. Switch reads/writes to new query model.
+4. Drop `feed_items` table in a final migration.
 
-## Suggested implementation order
-1. Add schema + parser/serializer utilities.
-2. Add DB column + migration + backfill.
-3. Update API create/update/read contract.
-4. Build frontend YAML create/edit UI.
-5. Verify matching behavior and add regression tests.
+## Tests
+- Unit: shared feed matching predicate builder.
+- API integration:
+  - feed create/edit no longer requires rematch side effects
+  - status updates still work
+  - `/feeds/:id/papers` reflects feed edits immediately
+- Migration test/manual verification for feed status preservation.
+
+## Risks
+- Query performance after removing materialization.
+- Defining exact `new` semantics when no status row exists.
+- Potential temporary dual-write/read complexity during migration.

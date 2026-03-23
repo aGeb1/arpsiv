@@ -37,8 +37,9 @@ export const FeedSchema = z.object({
   updatedAt: z.date(),
 });
 
-export const FeedItemSchema = z.object({
+export const FeedPaperStatusSchema = z.object({
   id: z.number().int(),
+  userId: z.string(),
   feedId: z.string(),
   paperId: z.string(),
   status: z.enum(["new", "seen", "dismissed"]),
@@ -57,4 +58,4 @@ export type PaperDetail = z.infer<typeof PaperDetailSchema>;
 export type CategoryStat = z.infer<typeof CategoryStatSchema>;
 export type QueryResult = PaperListItem;
 export type Feed = z.infer<typeof FeedSchema>;
-export type FeedItem = z.infer<typeof FeedItemSchema>;
+export type FeedPaperStatus = z.infer<typeof FeedPaperStatusSchema>;

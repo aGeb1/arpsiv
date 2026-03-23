@@ -1,41 +1,36 @@
 # SCHEMA.md
 
 ## Overview
-The backend uses PostgreSQL with 4 core tables:
+Current PostgreSQL schema has 4 tables:
 
 1. `papers`
 2. `paper_actions`
 3. `feeds`
-4. `feed_items`
+4. `feed_paper_status`
 
-It is **not** currently computing feed membership on-the-fly from `papers`; feed membership is materialized in `feed_items`.
+Feed membership is now **computed dynamically** from `papers` + feed config (`feeds.query`, `feeds.category`) instead of stored in a membership table.
 
 ---
 
-## Table-by-table schema
-
 ## 1) `papers`
-Primary store of arXiv metadata and optional vector embeddings.
+Canonical paper records + optional embeddings.
 
 Columns:
-- `id text PRIMARY KEY` — arXiv paper id (e.g. `2403.12345`)
+- `id text PRIMARY KEY`
 - `title text NOT NULL`
-- `authors text NOT NULL` — JSON-stringified string[] (stored in text)
+- `authors text NOT NULL` (JSON-stringified array)
 - `summary text NOT NULL`
-- `summary_embedding vector(1024) NULL` — pgvector embedding for semantic search
+- `summary_embedding vector(1024) NULL`
 - `published text NOT NULL`
 - `arxiv_url text NOT NULL UNIQUE`
 - `pdf_url text NULL`
-- `categories text NOT NULL` — JSON-stringified string[] (stored in text)
+- `categories text NOT NULL` (JSON-stringified array)
 - `created_at timestamp NOT NULL DEFAULT now()`
-
-Notes:
-- `authors` and `categories` are serialized JSON arrays in text columns, not native Postgres arrays/jsonb.
 
 ---
 
 ## 2) `paper_actions`
-Per-user state for a paper.
+Per-user global actions on papers.
 
 Columns:
 - `id integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY`
@@ -48,15 +43,12 @@ Columns:
 - `updated_at timestamp NOT NULL DEFAULT now()`
 
 Constraints:
-- `UNIQUE(user_id, paper_id)` (`paper_actions_user_paper_unique`)
-
-Notes:
-- Current user identity is plain string (`userId`), defaulting to `"default"` in app logic.
+- `UNIQUE(user_id, paper_id)`
 
 ---
 
 ## 3) `feeds`
-User-defined feed metadata and YAML config snapshot.
+User-owned feed metadata + YAML source.
 
 Columns:
 - `id text PRIMARY KEY`
@@ -64,134 +56,75 @@ Columns:
 - `name text NOT NULL`
 - `query text NULL`
 - `category text NULL`
-- `config_yaml text NULL` (added in migration `0001_abandoned_shinobi_shaw.sql`)
+- `config_yaml text NULL`
 - `created_at timestamp NOT NULL DEFAULT now()`
 - `updated_at timestamp NOT NULL DEFAULT now()`
 
-Notes:
-- `config_yaml` is persisted alongside normalized fields (`name/query/category`).
-- Migration 0001 backfills `config_yaml` from existing normalized columns.
-
 ---
 
-## 4) `feed_items`
-Materialized membership + triage status per feed-paper pair.
+## 4) `feed_paper_status`
+Per-user per-feed per-paper triage status.
 
 Columns:
 - `id integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY`
+- `user_id text NOT NULL`
 - `feed_id text NOT NULL REFERENCES feeds(id) ON DELETE CASCADE`
 - `paper_id text NOT NULL REFERENCES papers(id) ON DELETE CASCADE`
-- `status text NOT NULL DEFAULT 'new'` (values used: `new`, `seen`, `dismissed`)
+- `status text NOT NULL DEFAULT 'new'` (`new`, `seen`, `dismissed`)
 - `created_at timestamp NOT NULL DEFAULT now()`
 - `updated_at timestamp NOT NULL DEFAULT now()`
 
 Constraints:
-- `UNIQUE(feed_id, paper_id)` (`feed_items_feed_paper_unique`)
-
-Important behavior:
-- This table is the current source for `GET /feeds/:id/papers`.
-- Feed membership is explicitly inserted/removed during feed creation/update and ingestion/backfill flows.
+- `UNIQUE(user_id, feed_id, paper_id)`
 
 ---
 
-## Relationships
-- `paper_actions.paper_id -> papers.id` (many actions per paper, scoped by user)
-- `feed_items.feed_id -> feeds.id`
-- `feed_items.paper_id -> papers.id`
-- `feeds` is user-owned via `feeds.user_id`
+## Query behavior
+
+### `/papers`
+- Source: `papers` LEFT JOIN `paper_actions` for current user.
+- Supports text/vector search, category filter, saved/hidden filters, pagination.
+
+### `/papers/:id`
+- Fetches one paper (+ user action) and related papers via pgvector nearest-neighbor query.
+
+### `/feeds`
+- Source: `feeds` filtered by `user_id`.
+- Returns stored `config_yaml` (or derived YAML when missing).
+
+### `/feeds/:id/papers`
+- Validates feed ownership.
+- Builds dynamic predicates from feed config:
+  - category filter against `papers.categories`
+  - query filter against `title/summary/authors`
+- LEFT JOINs:
+  - `paper_actions` (user actions)
+  - `feed_paper_status` (feed triage status)
+- Status filter semantics:
+  - `new`: no status row OR status=`new`
+  - `seen`/`dismissed`: explicit status row required
 
 ---
 
-## How data is queried (read paths)
+## Write behavior
 
-## `/papers`
-Source: `papers` LEFT JOIN `paper_actions` (for current user)
+### Ingestion (`fetch.ts`)
+- Upserts `papers` only.
+- No feed membership writes.
 
-Filtering:
-- text fallback search (`ILIKE` on title/summary/authors) when no embedding query vector
-- category filter via text `LIKE` against JSON-stringified categories
-- hidden filtering via `paper_actions.is_hidden`
-- saved-only filter via `paper_actions.is_saved`
+### Feed create/update
+- Updates `feeds` metadata and `config_yaml`.
+- No rematch membership table writes.
+- `matchedCount` is computed dynamically from current papers.
 
-Sorting:
-- `latest`: by `published DESC`, then `created_at DESC`
-- `relevant`: by vector distance `summary_embedding <=> query_embedding`
-
-Pagination:
-- limit/offset with `limit + 1` lookahead for `hasMore`
-
-## `/papers/:id`
-- Base row from `papers` + LEFT JOIN `paper_actions` for active user
-- Related papers via raw SQL using pgvector nearest neighbors
-
-## `/search`
-- Wrapper around `/papers` logic with relevant sort
-
-## `/categories`
-- Reads up to 5000 rows from `papers.categories`
-- Parses categories in app code and aggregates counts in JS (not SQL group-by)
-
-## `/feeds`
-- Reads from `feeds` by `user_id`
-- Returns `configYaml` from stored `config_yaml`, or derived from normalized columns if null
-
-## `/feeds/:id/papers`
-Source: `feed_items` INNER JOIN `papers` LEFT JOIN `paper_actions` INNER JOIN `feeds`
-
-Filtering:
-- `feeds.id`, `feeds.user_id`, and `feed_items.status`
-
-Sorting:
-- `papers.published DESC`, `papers.created_at DESC`
+### Feed paper status update
+- Upsert into `feed_paper_status` keyed by `(user_id, feed_id, paper_id)`.
 
 ---
 
-## How data is written (write paths)
-
-## Ingestion (`src/fetch.ts`)
-For each arXiv entry:
-1. Upsert `papers`
-2. For each existing feed, evaluate match logic (`query/category`)
-3. Insert matching `(feed_id, paper_id)` into `feed_items` with status `new` (`ON CONFLICT DO NOTHING`)
-
-## Paper actions (`/papers/:id/action`, `/save`, `/hide`, `/vote`)
-- Upsert into `paper_actions` on `(user_id, paper_id)`
-
-## Feed create (`POST /feeds`)
-1. Parse feed config from YAML or structured fields
-2. Insert into `feeds` (`name/query/category/config_yaml`)
-3. Load all papers, compute matches
-4. Insert matching rows into `feed_items` with status `new`
-
-## Feed update (`PUT /feeds/:id`)
-1. Validate ownership (`feeds.user_id`)
-2. Parse config
-3. Update `feeds` normalized fields + `config_yaml`
-4. Recompute matching paper IDs from all papers
-5. Delete non-matching `feed_items` for this feed
-6. Insert missing matching items as `new` (`ON CONFLICT DO NOTHING`)
-
-## Feed paper status (`POST /feeds/:id/papers/:paperId/status`)
-- Updates `feed_items.status` and `updated_at`
-
-## Feed delete (`DELETE /feeds/:id`)
-- Delete row in `feeds`; `feed_items` cascade-delete via FK
-
----
-
-## YAML config behavior
-- Parsing/validation lives in `src/feed-config.ts`
-- Serialized with `Bun.YAML.stringify(...)`
-- Current serializer may output flow-style YAML (JSON-like appearance)
-- Canonical validated shape currently is:
-  - `name: string` (required, non-empty)
-  - `query: string | null`
-  - `category: string | null`
-
----
-
-## Current architectural implications
-1. Feed membership is materialized (`feed_items`), not computed dynamically.
-2. Feed triage status (`new/seen/dismissed`) is tied to rows in that same materialized table.
-3. Updating a feed can remove and insert membership rows based on rematch.
-4. Because membership and status are coupled in one table, rematching logic directly affects visible feed content.
+## Migration notes
+- `0001_abandoned_shinobi_shaw.sql`: adds/backfills `feeds.config_yaml`.
+- `0002_silent_graymalkin.sql`:
+  - creates `feed_paper_status`
+  - backfills from legacy `feed_items` joined with `feeds.user_id`
+  - drops `feed_items`

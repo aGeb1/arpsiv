@@ -6,7 +6,7 @@ import {
   PaperDetailSchema,
   CategoryStatSchema,
   FeedSchema,
-  FeedItemSchema,
+  FeedPaperStatusSchema,
 } from "../src/types";
 
 describe("PaperActionStateSchema", () => {
@@ -195,9 +195,10 @@ describe("FeedSchema", () => {
   });
 });
 
-describe("FeedItemSchema", () => {
+describe("FeedPaperStatusSchema", () => {
   const validItem = {
     id: 1,
+    userId: "default",
     feedId: "feed-1",
     paperId: "2403.12345",
     status: "new" as const,
@@ -205,23 +206,24 @@ describe("FeedItemSchema", () => {
     updatedAt: new Date(),
   };
 
-  test("validates a correct feed item", () => {
-    const result = FeedItemSchema.parse(validItem);
+  test("validates a correct feed paper status row", () => {
+    const result = FeedPaperStatusSchema.parse(validItem);
     expect(result.status).toBe("new");
   });
 
   test("accepts 'seen' and 'dismissed' status", () => {
-    expect(FeedItemSchema.parse({ ...validItem, status: "seen" }).status).toBe(
-      "seen",
-    );
     expect(
-      FeedItemSchema.parse({ ...validItem, status: "dismissed" }).status,
+      FeedPaperStatusSchema.parse({ ...validItem, status: "seen" }).status,
+    ).toBe("seen");
+    expect(
+      FeedPaperStatusSchema.parse({ ...validItem, status: "dismissed" })
+        .status,
     ).toBe("dismissed");
   });
 
   test("rejects invalid status", () => {
     expect(() =>
-      FeedItemSchema.parse({ ...validItem, status: "archived" }),
+      FeedPaperStatusSchema.parse({ ...validItem, status: "archived" }),
     ).toThrow();
   });
 });
